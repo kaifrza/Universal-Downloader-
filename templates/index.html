@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Universal Web Downloader Cloud v2.0</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background: #121212; color: #ffffff; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        .app-container { width: 100%; max-width: 500px; background: #1e1e1e; padding: 25px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.3); margin-top: 30px; }
+        h2 { text-align: center; margin-bottom: 20px; color: #00adb5; }
+        input[type="text"] { width: 100%; padding: 12px; border-radius: 6px; border: 1px solid #333; background: #252525; color: #fff; margin-bottom: 15px; font-size: 16px; }
+        button { width: 100%; padding: 12px; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        .btn-scan { background: #00adb5; color: white; }
+        .btn-scan:hover { background: #008c9e; }
+        .loader { display: none; margin: 20px 0; text-align: center; color: #aaa; font-style: italic; }
+        .meta-card { display: none; margin-top: 25px; border-top: 1px solid #333; padding-top: 20px; }
+        .thumb { width: 100%; border-radius: 6px; margin-bottom: 15px; object-fit: cover; aspect-ratio: 16/9; }
+        .title { font-size: 16px; font-weight: 500; margin-bottom: 15px; color: #eee; }
+        select { width: 100%; padding: 12px; background: #252525; color: #fff; border-radius: 6px; border: 1px solid #333; margin-bottom: 15px; font-size: 14px; }
+        .mode-container { display: flex; gap: 10px; margin-bottom: 15px; }
+        .mode-btn { background: #333; color: white; flex: 1; }
+        .active-mode { background: #ff2e63 !important; }
+        .btn-download { background: #28a745; color: white; margin-top: 10px; }
+        .btn-download:hover { background: #218838; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <h2>Universal Downloader Cloud v2.0</h2>
+    <input type="text" id="urlInput" placeholder="Paste YouTube, Insta, or Web link here...">
+    <button class="btn-scan" onclick="analyseLink()">Analyze Link</button>
+    
+    <div class="loader" id="loaderState">Extracting safe formats from cloud server... Please wait...</div>
+
+    <!-- Metadata Card Section -->
+    <div class="meta-card" id="metaCard">
+        <img src="" alt="Thumbnail" class="thumb" id="videoThumb">
+        <div class="title" id="videoTitle">Video Title Here</div>
+        
+        <div class="mode-container">
+            <button class="mode-btn active-mode" id="vMode" onclick="setMode('video')">🎥 Video Mode</button>
+            <button class="mode-btn" id="aMode" onclick="setMode('audio')">🎵 Audio Mode</button>
+        </div>
+
+        <select id="streamSelector"></select>
+        <button class="btn-download" onclick="triggerDownload()">Start Cloud Download</button>
+    </div>
+</div>
+
+<script>
+    let serverResponseData = null;
+    let currentMode = 'video';
+
+    async function analyseLink() {
+        const url = document.getElementById('urlInput').value.trim();
+        if(!url) return alert("Pehle valid link paste karo bro!");
+
+        document.getElementById('loaderState').innerText = "Extracting safe formats from cloud server... Please wait...";
+        document.getElementById('loaderState').style.display = 'block';
+        document.getElementById('metaCard').style.display = 'none';
+
+        try {
+            const response = await fetch('/api/scan', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ url: url })
+            });
+            serverResponseData = await response.json();
+            
+            if(serverResponseData.status === 'success') {
+                document.getElementById('videoThumb').src = serverResponseData.thumbnail || '';
+                document.getElementById('videoTitle').innerText = serverResponseData.title;
+                populateOptions();
+                document.getElementById('metaCard').style.display = 'block';
+            } else {
+                alert("Scan Error: " + serverResponseData.message);
+            }
+        } catch(e) {
+            alert("Cloud Server Se Connection Nahi Ho Paya!");
+        } finally {
+            document.getElementById('loaderState').style.display = 'none';
+        }
+    }
+
+    function populateOptions() {
+        const selector = document.getElementById('streamSelector');
+        selector.innerHTML = '';
+        
+        const activeStreams = (currentMode === 'video') ? serverResponseData.video_streams : serverResponseData.audio_streams;
+        
+        if(!activeStreams || activeStreams.length === 0) {
+            const opt = document.createElement('option');
+            opt.innerText = "No compatible formats found for this mode.";
+            selector.appendChild(opt);
+            return;
+        }
+
+        activeStreams.forEach(stream => {
+            const opt = document.createElement('option');
+            opt.value = stream.id;
+            opt.innerText = `${stream.quality} | Format: ${stream.format} [Size: ${stream.size}]`;
+            selector.appendChild(opt);
+        });
+    }
+
+    function setMode(mode) {
+        if(currentMode === mode) return;
+        currentMode = mode;
+        document.getElementById('vMode').classList.toggle('active-mode', mode === 'video');
+        document.getElementById('aMode').classList.toggle('active-mode', mode === 'audio');
+        if(serverResponseData) populateOptions();
+    }
+
+    async function triggerDownload() {
+        const url = document.getElementById('urlInput').value.trim();
+        const selectedStream = document.getElementById('streamSelector').value;
+
+        if(!selectedStream || selectedStream.includes("No compatible")) {
+            return alert("Koyi valid format selected nahi hai!");
+        }
+
+        const loader = document.getElementById('loaderState');
+        loader.innerText = "🚀 Cloud Server is fetching and processing media... This may take a minute for large files...";
+        loader.style.display = 'block';
+
+        try {
+            const response = await fetch('/api/download', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    url: url,
+                    stream_id: selectedStream
+                })
+            });
+
+            if (!response.ok) {
+                const errData = await response.json();
+                alert("Download Error: " + errData.message);
+                loader.style.display = 'none';
+                return;
+            }
+
+            // JavaScript Dynamic Blob Interception pipeline
+            const blob = await response.blob();
+            const downloadUrl = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = downloadUrl;
+            
+            // Safe filename structure mapping
+            a.download = document.getElementById('videoTitle').innerText + (currentMode === 'audio' ? '.mp3' : '.mp4');
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(downloadUrl);
+            
+            alert("🎉 Boom! Media successfully downloaded directly to your storage!");
+        } catch(e) {
+            alert("Cloud transmission pipeline break ho gayi!");
+        } finally {
+            loader.style.display = 'none';
+        }
+    }
+</script>
+</body>
+</html>
